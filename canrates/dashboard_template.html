@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canadian Rates: Yield Curve & Bond Price Sensitivity</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e3e3e0;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --gain: #257de0; --loss: #ec4647; --neutral: #9c9c9c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --gain: #338ced; --loss: #eb6263; --neutral: #6b6b6b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+.sub { color: var(--text-secondary); margin: 0 0 18px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 12px; }
+@media (max-width: 900px) { .controls { grid-template-columns: 1fr 1fr; } }
+.ctl label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.ctl label b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ctl input[type=range], .ctl select { width: 100%; }
+select, button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); cursor: pointer; }
+button:hover { border-color: var(--text-secondary); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 900px) { .stats { grid-template-columns: 1fr 1fr; } }
+.stat .k { font-size: 12px; color: var(--text-secondary); }
+.stat .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat .d { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+.axis line, .gridline { stroke: var(--grid); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; flex-wrap: wrap; }
+.sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+th:first-child, td:first-child { text-align: left; }
+.pos { color: var(--gain); } .neg { color: var(--loss); }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none;
+  font-variant-numeric: tabular-nums; z-index: 10; }
+.notes { color: var(--text-secondary); font-size: 13px; }
+.notes p { margin: 6px 0; }
+.toggle { float: right; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <h1>Government of Canada yield curve</h1>
+  <p class="sub" id="sub"></p>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="controls">
+      <div class="ctl"><label>Curve date</label><select id="date"></select></div>
+      <div class="ctl"><label>Parallel shift <b id="pv"></b></label><input id="par" type="range" min="-300" max="300" step="5" value="0"></div>
+      <div class="ctl"><label>Twist: change in 2s30s slope <b id="tv"></b></label><input id="tw" type="range" min="-200" max="200" step="5" value="0"></div>
+      <div class="ctl"><label>Belly (5-7Y hump) <b id="bv"></b></label><input id="bel" type="range" min="-100" max="100" step="5" value="0"></div>
+    </div>
+    <div class="presets" id="presets"></div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Yield curve: base vs shifted
+        <select id="kind" class="toggle"><option value="par">Par yield</option><option value="zero">Zero rate</option><option value="fwd">Forward rate</option></select></h2>
+      <div class="legend">
+        <span><span class="sw" style="border-color:var(--neutral);border-top-style:dashed"></span>Base curve</span>
+        <span><span class="sw" style="border-color:var(--series-1)"></span>Shifted curve</span>
+        <span>● Bank of Canada quotes</span>
+      </div>
+      <svg id="curve" viewBox="0 0 720 340"></svg>
+    </div>
+    <div class="card">
+      <h2>Shift applied by tenor (bp)</h2>
+      <svg id="shift" viewBox="0 0 340 340"></svg>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Bond repricing</h2>
+      <table id="tbl"></table>
+      <p class="notes">Price per $100 face. "Duration est." and "+ convexity" are the textbook approximations
+        using each bond's own yield change; compare them to the full repricing to see where duration alone breaks down.</p>
+    </div>
+    <div class="card">
+      <h2>Price change (%)</h2>
+      <svg id="bars" viewBox="0 0 340 260"></svg>
+    </div>
+  </div>
+
+  <div class="card notes">
+    <h2 style="color:var(--text-primary)">How this works</h2>
+    <p><b>Data.</b> Bank of Canada Valet API: Treasury bill yields (1M, 3M, 6M, 1Y) and benchmark Government of Canada bond yields (2, 3, 5, 7, 10 and long/30Y).</p>
+    <p><b>Curve.</b> Bills give discount factors directly. Bond yields are treated as par yields, interpolated onto a semi-annual grid, and discount factors are bootstrapped coupon by coupon. Zero rates are continuously compounded.</p>
+    <p><b>Shifts.</b> Moves are applied to the zero curve. Twist puts half the slope change at 30Y and minus half at 2Y, linear in log-tenor between them. Belly is a hump centred on 6Y. Bonds are hypothetical new issues with coupons equal to today's par yield rounded to ¼%.</p>
+    <p><b>Takeaway.</b> Longer bonds have higher duration, so they move more for the same shift. Convexity means a rate fall raises prices by more than the same-size rise lowers them.</p>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/;
+const GRID_STEP = 1 / 12;
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 2) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
+
+// ---------- curve maths (mirrors canrates/scenarios.py) ----------
+function shiftBp(t, p, tw, b) {
+  t = Math.max(t, 1e-6);
+  const w = Math.min(1, Math.max(0, (Math.log(t) - Math.log(2)) / (Math.log(30) - Math.log(2))));
+  const hump = Math.exp(-0.5 * ((Math.log(t) - Math.log(6)) / 0.6) ** 2);
+  return p + tw * (w - 0.5) + b * hump;
+}
+function zeroAt(z, t) {
+  const x = Math.min(Math.max(t / GRID_STEP - 1, 0), z.length - 1);
+  const i = Math.min(Math.floor(x), z.length - 2), f = x - i;
+  return z[i] * (1 - f) + z[i + 1] * f;
+}
+function makeCurve(z, s) {
+  const zr = t => zeroAt(z, t) + shiftBp(t, s.p, s.tw, s.b) / 1e4;
+  const df = t => Math.exp(-zr(t) * t);
+  const par = T => { let a = 0; for (let k = 0; T - k * 0.5 > 1e-9; k++) { const t = T - k * 0.5; a += Math.min(0.5, t) * df(t); } return (1 - df(T)) / a; };
+  const fwd = t => { const h = 1 / 24, lo = Math.max(t - h, 1e-6), hi = t + h; return (zr(hi) * hi - zr(lo) * lo) / (hi - lo); };
+  return { zr, df, par, fwd };
+}
+function cashflows(b) {
+  const out = []; const n = Math.max(1, Math.round(b.maturity * 2));
+  for (let k = 0; k < n; k++) { const t = b.maturity - k * 0.5; if (t > 1e-9) out.push([t, 100 * b.coupon / 2 + (k === 0 ? 100 : 0)]); }
+  return out;
+}
+const priceCurve = (b, c) => cashflows(b).reduce((s, [t, cf]) => s + cf * c.df(t), 0);
+const priceYield = (b, y) => cashflows(b).reduce((s, [t, cf]) => s + cf / Math.pow(1 + y / 2, 2 * t), 0);
+function ytm(b, p) { let lo = -0.05, hi = 1; for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2; priceYield(b, m) > p ? lo = m : hi = m; } return (lo + hi) / 2; }
+function durConv(b, y) { const h = 1e-4, p0 = priceYield(b, y), u = priceYield(b, y + h), d = priceYield(b, y - h);
+  return { D: (d - u) / (2 * h * p0), C: (d + u - 2 * p0) / (h * h * p0) }; }
+
+// ---------- svg helpers ----------
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; }
+const xT = (t, x0, x1) => x0 + (Math.sqrt(t) / Math.sqrt(30)) * (x1 - x0);
+const TICKS = [[0.25, "3M"], [1, "1Y"], [2, "2Y"], [5, "5Y"], [10, "10Y"], [20, "20Y"], [30, "30Y"]];
+function niceRange(lo, hi, n = 5) {
+  const span = hi - lo || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, ticks = [];
+  for (let v = a; v <= b + step / 2; v += step) ticks.push(+v.toFixed(6));
+  return { a, b, ticks };
+}
+function axes(svg, W, H, m, yr, yfmt) {
+  const ys = v => H - m.b - (v - yr.a) / (yr.b - yr.a) * (H - m.t - m.b);
+  yr.ticks.forEach(v => { el("line", { x1: m.l, x2: W - m.r, y1: ys(v), y2: ys(v), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: ys(v) + 4, "text-anchor": "end" }, svg).textContent = yfmt(v); });
+  TICKS.forEach(([t, l]) => el("text", { x: xT(t, m.l, W - m.r), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = l);
+  return ys;
+}
+function path(pts) { return pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(""); }
+
+// ---------- state ----------
+const S = { idx: 0, p: 0, tw: 0, b: 0, kind: "par" };
+const TENOR = { "1M": 1 / 12, "3M": 0.25, "6M": 0.5, "1Y": 1, "2Y": 2, "3Y": 3, "5Y": 5, "7Y": 7, "10Y": 10, "30Y": 30 };
+
+function seriesFor(c, kind) {
+  const pts = [];
+  if (kind === "par") for (let T = 1 / 12; T <= 30.0001; T += 1 / 12) pts.push([T, c.par(T) * 100]);
+  else for (let t = 1 / 12; t <= 30.0001; t += 1 / 12) pts.push([t, (kind === "zero" ? c.zr(t) : c.fwd(t)) * 100]);
+  return pts;
+}
+
+function drawCurve(base, shifted, cd) {
+  const svg = $("curve"); svg.innerHTML = "";
+  const W = 720, H = 340, m = { l: 44, r: 16, t: 10, b: 26 };
+  const A = seriesFor(base, S.kind), B = seriesFor(shifted, S.kind);
+  const quotes = Object.entries(cd.quotes).map(([k, v]) => [TENOR[k], v]);
+  const all = A.concat(B).map(p => p[1]).concat(S.kind === "par" ? quotes.map(q => q[1]) : []);
+  const yr = niceRange(Math.min(...all), Math.max(...all));
+  const ys = axes(svg, W, H, m, yr, v => v.toFixed(2) + "%");
+  const xs = t => xT(t, m.l, W - m.r);
+  el("path", { d: path(A.map(p => [xs(p[0]), ys(p[1])])), fill: "none", stroke: "var(--neutral)", "stroke-width": 2, "stroke-dasharray": "5 4" }, svg);
+  el("path", { d: path(B.map(p => [xs(p[0]), ys(p[1])])), fill: "none", stroke: "var(--series-1)", "stroke-width": 2 }, svg);
+  if (S.kind === "par") quotes.forEach(([t, v]) => el("circle", { cx: xs(t), cy: ys(v), r: 4, fill: "var(--text-primary)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg));
+  // hover layer
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" }, svg);
+  const dot = el("circle", { r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }, svg);
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const tip = $("tip");
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const t = Math.min(30, Math.max(1 / 12, ((px - m.l) / (W - m.l - m.r)) ** 2 * 30));
+    const f = S.kind === "par" ? (c => c.par(t)) : S.kind === "zero" ? (c => c.zr(t)) : (c => c.fwd(t));
+    const vb = f(base) * 100, vs = f(shifted) * 100;
+    cross.setAttribute("x1", xs(t)); cross.setAttribute("x2", xs(t)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", xs(t)); dot.setAttribute("cy", ys(vs)); dot.setAttribute("visibility", "visible");
+    tip.style.display = "block"; tip.style.left = ev.clientX + 14 + "px"; tip.style.top = ev.clientY - 10 + "px";
+    tip.innerHTML = `<b>${t < 1 ? (t * 12).toFixed(0) + "M" : t.toFixed(t < 10 ? 2 : 1) + "Y"}</b><br>Base ${vb.toFixed(3)}%<br>Shifted ${vs.toFixed(3)}%<br>Change ${fmt((vs - vb) * 100, 1)}bp`;
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+}
+
+function drawShift() {
+  const svg = $("shift"); svg.innerHTML = "";
+  const W = 340, H = 340, m = { l: 40, r: 10, t: 10, b: 26 };
+  const pts = []; for (let t = 1 / 12; t <= 30.0001; t += 1 / 12) pts.push([t, shiftBp(t, S.p, S.tw, S.b)]);
+  const v = pts.map(p => p[1]);
+  const yr = niceRange(Math.min(0, ...v) - 5, Math.max(0, ...v) + 5, 6);
+  const ys = axes(svg, W, H, m, yr, x => x.toFixed(0));
+  const xs = t => xT(t, m.l, W - m.r);
+  el("line", { x1: m.l, x2: W - m.r, y1: ys(0), y2: ys(0), stroke: "var(--text-secondary)", "stroke-width": 1 }, svg);
+  el("path", { d: path(pts.map(p => [xs(p[0]), ys(p[1])])), fill: "none", stroke: "var(--series-2)", "stroke-width": 2 }, svg);
+  [2, 10, 30].forEach(t => { const y = shiftBp(t, S.p, S.tw, S.b);
+    el("circle", { cx: xs(t), cy: ys(y), r: 4, fill: "var(--series-2)", stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    el("text", { x: xs(t) + (t === 30 ? -6 : 6), y: ys(y) - 8, "text-anchor": t === 30 ? "end" : "start", style: "fill:var(--text-primary)" }, svg).textContent = fmt(y, 0); });
+}
+
+function drawBars(rows) {
+  const svg = $("bars"); svg.innerHTML = "";
+  const W = 340, H = 260, m = { l: 80, r: 4, t: 8, b: 8 };
+  const lim = Math.max(1, ...rows.map(r => Math.abs(r.pct)));
+  const mid = m.l + (W - m.l - m.r) / 2, half = (W - m.l - m.r) / 2 - 50;  // leave room for value labels
+  const bh = (H - m.t - m.b) / rows.length;
+  el("line", { x1: mid, x2: mid, y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1 }, svg);
+  rows.forEach((r, i) => {
+    const y = m.t + i * bh + bh * 0.2, h = bh * 0.6, w = Math.abs(r.pct) / lim * half;
+    const x = r.pct >= 0 ? mid : mid - w;
+    el("rect", { x, y, width: Math.max(w, 0.5), height: h, rx: 3, fill: r.pct >= 0 ? "var(--gain)" : "var(--loss)" }, svg);
+    el("text", { x: 4, y: y + h / 2 + 4, style: "fill:var(--text-primary)" }, svg).textContent = r.name.replace("GoC ", "");
+    el("text", { x: r.pct >= 0 ? mid + w + 5 : mid - w - 5, y: y + h / 2 + 4, "text-anchor": r.pct >= 0 ? "start" : "end", style: "fill:var(--text-primary)" }, svg).textContent = fmt(r.pct) + "%";
+  });
+}
+
+function render() {
+  const cd = DATA.curves[S.idx];
+  const base = makeCurve(cd.z, { p: 0, tw: 0, b: 0 }), shifted = makeCurve(cd.z, S);
+  $("pv").textContent = fmt(S.p, 0) + "bp"; $("tv").textContent = fmt(S.tw, 0) + "bp"; $("bv").textContent = fmt(S.b, 0) + "bp";
+  $("sub").textContent = `Bank of Canada data as of ${cd.date} · bootstrapped from T-bill and benchmark bond yields · source: Bank of Canada Valet API`;
+
+  const rows = DATA.bonds.map(b => {
+    const p0 = priceCurve(b, base), p1 = priceCurve(b, shifted), y0 = ytm(b, p0), y1 = ytm(b, p1), dy = y1 - y0;
+    const { D, C } = durConv(b, y0);
+    return { name: b.name, coupon: b.coupon, p0, p1, pct: 100 * (p1 / p0 - 1), dyBp: dy * 1e4, D, C,
+      dur: -D * dy * 100, durc: (-D * dy + 0.5 * C * dy * dy) * 100, dv01: D * p0 * 1e-4 };
+  });
+  const cls = v => v > 0.0005 ? "pos" : v < -0.0005 ? "neg" : "";
+  $("tbl").innerHTML = `<tr><th>Bond</th><th>Base price</th><th>New price</th><th>Δ price</th><th>Δ %</th><th>Δ yield</th>
+    <th>Duration est.</th><th>+ convexity</th><th>Mod. dur.</th><th>DV01</th></tr>` + rows.map(r => `<tr>
+    <td>${r.name}</td><td>${r.p0.toFixed(3)}</td><td>${r.p1.toFixed(3)}</td><td class="${cls(r.p1 - r.p0)}">${fmt(r.p1 - r.p0, 3)}</td>
+    <td class="${cls(r.pct)}">${fmt(r.pct)}%</td><td>${fmt(r.dyBp, 1)}bp</td><td>${fmt(r.dur)}%</td><td>${fmt(r.durc)}%</td>
+    <td>${r.D.toFixed(2)}</td><td>${r.dv01.toFixed(4)}</td></tr>`).join("");
+
+  const q = cd.quotes, s210 = (q["10Y"] - q["2Y"]) * 100, s230 = (q["30Y"] - q["2Y"]) * 100;
+  const ns210 = (shifted.par(10) - shifted.par(2)) * 1e4, ns230 = (shifted.par(30) - shifted.par(2)) * 1e4;
+  const pf = rows.reduce((s, r) => s + r.p1 - r.p0, 0);
+  $("stats").innerHTML = [
+    ["10Y yield", (shifted.par(10) * 100).toFixed(2) + "%", `base ${q["10Y"].toFixed(2)}%`],
+    ["2s10s slope", ns210.toFixed(0) + "bp", `base ${s210.toFixed(0)}bp`],
+    ["2s30s slope", ns230.toFixed(0) + "bp", `base ${s230.toFixed(0)}bp`],
+    ["P&L, $100 face of each bond", (pf >= 0 ? "+$" : "−$") + Math.abs(pf).toFixed(2), `on $${(100 * rows.length)} face`],
+  ].map(([k, v, d]) => `<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+
+  drawCurve(base, shifted, cd); drawShift(); drawBars(rows);
+}
+
+// ---------- wiring ----------
+DATA.curves.forEach((c, i) => { const o = document.createElement("option"); o.value = i; o.textContent = `${c.label} (${c.date})`; $("date").appendChild(o); });
+$("date").onchange = e => { S.idx = +e.target.value; render(); };
+$("kind").onchange = e => { S.kind = e.target.value; render(); };
+[["par", "p"], ["tw", "tw"], ["bel", "b"]].forEach(([id, k]) => $(id).oninput = e => { S[k] = +e.target.value; render(); });
+function setShift(p, tw, b) { S.p = p; S.tw = tw; S.b = b; $("par").value = p; $("tw").value = tw; $("bel").value = b; render(); }
+[["Reset", 0, 0, 0]].concat(DATA.scenarios.map(s => [s.name, s.parallel, s.twist, s.belly])).forEach(([n, p, tw, b]) => {
+  const btn = document.createElement("button"); btn.textContent = n; btn.onclick = () => setShift(p, tw, b); $("presets").appendChild(btn); });
+render();
+</script>
+</body>
+</html>
