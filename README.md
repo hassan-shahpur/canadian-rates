@@ -12,8 +12,8 @@ Builds the **Government of Canada yield curve** from live Bank of Canada data an
 Needs Python 3.10+ and an internet connection for the first run.
 
 ```bash
-git clone <this-repo-url>
-cd <repo-folder>
+git clone https://github.com/hassan-shahpur/canadian-rates.git
+cd canadian-rates
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt   # Windows: .venv\Scripts\pip install -r requirements.txt
 ```
